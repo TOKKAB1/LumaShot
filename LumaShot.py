@@ -1,7 +1,7 @@
 # Original LumaShot code and artwork: MIT. Bundled icons retain their own notices.
 LUMASHOT_LICENSE = 'MIT License\n\nCopyright (c) 2026 TOKKAB1\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the "Software"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n'
 
-# LumaShot 5.0.1 — Python + PySide6. Run: python LumaShot.py
+# LumaShot 5.0.2 — Python + PySide6. Run: python LumaShot.py
 """All user-visible copy, shared by the dashboard, tray and capture editor."""
 
 LANGUAGES = {"ro": "Română", "ru": "Русский", "en": "English"}
@@ -1587,7 +1587,7 @@ class JsonSettings:
         self.path = Path(path) if path else program.with_name("LumaShot.settings.json")
         self.error = ""
         self.on_error = None
-        self.data = dict(language="ro", theme="light", start_windows=False, notifications=True, remember_area=False,
+        self.data = dict(language="ro", theme="light", start_windows=False, check_updates=False, notifications=True, remember_area=False,
                          include_cursor=False, include_video_cursor=True, capture_hotkey_enabled=True, capture_hotkey="",
                          full_hotkey_enabled=False, full_hotkey="Ctrl+Shift+F10",
                          record_hotkey_enabled=True, record_hotkey="Ctrl+Shift+F11", save_format="PNG",
@@ -3141,7 +3141,7 @@ import urllib.request
 import urllib.parse
 from zipfile import ZipFile, BadZipFile
 
-APP_VERSION = "5.0.1"
+APP_VERSION = "5.0.2"
 UPDATE_REPOSITORY = "TOKKAB1/LumaShot"
 UPDATE_PAGE = "https://github.com/" + UPDATE_REPOSITORY + "/releases/latest"
 UPDATE_API = "https://api.github.com/repos/" + UPDATE_REPOSITORY + "/releases/latest"
@@ -3803,6 +3803,7 @@ class MainWindow(QMainWindow):
         update_layout.addWidget(QLabel(self.t("update_version", version=APP_VERSION)))
         update_layout.addWidget(self.label("update_note", "muted", True))
         automatic = ContrastCheckBox(self.t("update_auto"))
+        automatic.setObjectName("check_updates")
         automatic.setToolTip(wrapped_tip(self.t("tip_update_auto")))
         automatic.setChecked(self.option("check_updates", False))
         automatic.toggled.connect(lambda checked: self.settings.setValue("check_updates", checked))
