@@ -1,6 +1,14 @@
 # Changelog
 
-This file describes the source version included in this repository. It does not imply that a GitHub Release has been published.
+Stable downloads and release notes are available on [GitHub Releases](https://github.com/TOKKAB1/LumaShot/releases).
+
+## 5.1.4
+
+- Refresh capture, OCR and video controls with clearer icons and tooltips in Romanian, Russian and English.
+- Add multiline annotations, adjustable text size, 45° line and arrow snapping, editor zoom and pan, and copying captures as PNG files.
+- Select OCR words directly on an image and copy detected tables as tab-separated text.
+- Choose the recording frame rate and quality. Trim MP4 recordings and export GIF clips when FFmpeg is available.
+- Remove the experimental scrolling capture from the public build.
 
 ## 5.0.1
 

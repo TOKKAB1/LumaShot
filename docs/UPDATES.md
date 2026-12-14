@@ -1,7 +1,6 @@
 # Actualizări LumaShot
 
-Versiunea sursei din acest repository este **5.0.1**.
-Încărcarea sursei nu publică automat un installer sau un update.
+Versiunea sursei este **5.1.4**. Installerul și notele pentru utilizatori sunt publicate în [GitHub Releases](https://github.com/TOKKAB1/LumaShot/releases).
 
 ## Repository și verificarea actualizărilor
 
@@ -17,15 +16,10 @@ verificarea automată este inițial oprită.
 2. Rulează BUILD_LUMASHOT.bat pentru noul EXE, apoi construiește installerul
    cu proiectul Inno Setup separat. Versiunea installerului trebuie să fie
    identică cu cea a aplicației. Păstrează AppId pentru actualizări.
-3. Pentru versiunea curentă, creează un Release stabil cu tagul **v5.0.1**,
-   pe commitul care conține sursa 5.0.1.
-4. Atașează **LumaShot-Setup-5.0.1-Windows-x64.exe**, sau
-   **LumaShot-Setup-5.0.1-Windows-x64.zip** care conține acel installer.
-   Nu folosi un executabil portabil redenumit sau ZIP-ul repository-ului.
-5. Publică Release-ul ca Latest, fără Pre-release și fără a-l lăsa Draft.
+3. Creează un Release pe commitul sursei, cu tagul **vX.Y.Z**. Pentru această versiune, tagul este **v5.1.4**.
+4. Atașează **LumaShot-Setup-X.Y.Z-Windows-x64.exe** sau un ZIP cu același nume de bază care conține acel installer. Atașează separat executabilul portabil, dacă îl distribui.
+5. Scrie notele pentru utilizatori în descrierea Release-ului. Ele sunt afișate și în dialogul de actualizare. Asigură-te că GitHub a terminat încărcarea installerului, apoi publică Release-ul stabil ca Latest.
 
-Pentru o versiune viitoare 5.0.2, folosește APP_VERSION 5.0.2, installerul
-LumaShot-Setup-5.0.2-Windows-x64.exe și tagul v5.0.2.
 O versiune instalată detectează doar o versiune strict mai mare.
 
 ## Cum descarcă aplicația

@@ -5,7 +5,7 @@
 <p align="center"><strong>A screenshot. Just how you need it.</strong></p>
 <p align="center">Select, annotate and record your screen.<br>A compact Windows app with a petrol-green interface, light and dark themes, and three languages.</p>
 <p align="center">
-  <img alt="Version v5.0.1" src="https://img.shields.io/badge/version-v5.0.1-118769">
+  <img alt="Version v5.1.4" src="https://img.shields.io/badge/version-v5.1.4-118769">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4">
   <img alt="Python 3.10 or newer" src="https://img.shields.io/badge/Python-3.10%2B-3776AB">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-118769"></a>
@@ -23,7 +23,7 @@
   <a href="https://github.com/TOKKAB1/LumaShot/issues">Report an issue</a> · <a href="CHANGELOG.md">Changes</a>
 </p>
 
-![LumaShot 5.0.1 in English, light theme](assets/interface-en.png)
+![LumaShot 5.1.4 in English, light theme](assets/interface-en.png)
 
 ## What you can do
 
@@ -33,16 +33,16 @@
 | Resize with eight selection handles | Pause and resume the same recording | Romanian, Russian and English |
 | Draw, add text, highlight and number steps | Toggle microphone and computer audio independently | Editable global shortcuts |
 | Edit annotations with Shift and object handles | Review before saving or discarding | Optional startup with Windows |
-| Copy, or save as PNG/JPEG | Save to the default folder or choose a location | Portable JSON preferences |
+| Copy an image or a PNG file, or save as PNG/JPEG | Choose frame rate and quality; trim MP4 or export GIF with FFmpeg | Portable JSON preferences |
+| Extract text and tables locally with Windows OCR | Save to the default folder or choose a location | Check for updates from GitHub |
 
 Captures and OCR stay local. LumaShot has **no account, cloud upload or telemetry**. GitHub is contacted only for a manual or enabled startup update check and an update download you request.
 
 ## Install on Windows
 
-Download the latest published Windows installer from [GitHub Releases](https://github.com/TOKKAB1/LumaShot/releases/latest).
-Extract the ZIP, if supplied, and run the installer. Python is not required.
-The v5 installer is named **LumaShot-Setup-5.0.1-Windows-x64.exe**.
-Setup offers RO/RU/EN, per-user installation and an optional desktop shortcut.
+On Windows 10 (2004+) or 11 x64, run [LumaShot-Setup-5.1.4-Windows-x64.exe](https://github.com/TOKKAB1/LumaShot/releases/download/v5.1.4/LumaShot-Setup-5.1.4-Windows-x64.exe) to install for the current user. Setup offers RO/RU/EN and an optional desktop shortcut.
+
+For portable use, download [LumaShot.exe](https://github.com/TOKKAB1/LumaShot/releases/download/v5.1.4/LumaShot.exe) and run it from a writable folder. Both builds run without Python. [GitHub Releases](https://github.com/TOKKAB1/LumaShot/releases/latest) also provides SHA-256 checksums and source and license notices.
 
 ## Run from Python
 
@@ -85,6 +85,8 @@ and personal settings are excluded by .gitignore; installers belong in Releases.
 Click **Select an area**, left-click the tray icon or use the area shortcut. Drag a region across one or more displays. The editor opens with **Move / resize** selected, eight selection handles and compact toolbars beside the capture.
 
 Choose pen, line, arrow, rectangle, text, translucent highlight or numbered steps. Click the current color to open the **24-color palette** and stroke-width control. Copy with **Ctrl+C** or save with **Ctrl+S**. **Enter confirms text; it never copies or closes the capture.**
+
+Set the text size in the editor and use **Shift+Enter** for another line. Hold **Shift** while drawing a line or arrow to snap to 45° increments. Use the zoom button or **Ctrl+wheel** to inspect details, **Space+drag** to pan and **Ctrl+0** to reset. The menu next to **Copy** can place a PNG file on the clipboard for File Explorer.
 
 ![Compact screenshot editor](assets/editor-demo.png)
 
@@ -134,7 +136,9 @@ A thin **red border** marks the recording area and becomes amber while paused. T
 
 ![Video review before saving](assets/video-review-en-light.png)
 
-Video uses **MP4 / H.264, targeting 20 fps**, at the selected region's native resolution. Odd dimensions are padded by one black pixel. The requested video bitrate scales with the area between 2 and 30 Mb/s; audio targets **AAC stereo, 48 kHz, 256 kb/s**. Actual output depends on the encoder, content and available performance. No separate FFmpeg executable is needed.
+Video uses **MP4 / H.264** at the selected region's native resolution. Under **Record video**, choose 15, 20, 24, 30 or 60 fps and a quality profile. The defaults are 20 fps and Balanced. Odd dimensions are padded by one pixel, and audio targets AAC stereo at 48 kHz. Actual output depends on the encoder and available performance.
+
+Recording and full-length MP4 saving work with the included media backend. To trim an MP4 or export a GIF of up to 30 seconds, install [FFmpeg](https://ffmpeg.org/download.html), put `ffmpeg.exe` on Windows `PATH`, then reopen the preview. When running from Python, `python -m pip install imageio-ffmpeg` is another way to provide FFmpeg.
 
 Audio uses the default Windows microphone and playback device. After changing devices in Windows, switch the corresponding source off and on. Muted or paused sources release their audio input. Closing the preview asks whether to save or discard; quitting during recording waits for that choice too.
 
@@ -147,6 +151,8 @@ or leave it unselected to copy everything. Closing that window returns to the
 same capture, with its crop and annotations preserved.
 
 The OCR window opens above the capture overlay and receives keyboard focus immediately.
+
+Use **Select on image** to click a word or drag across a group of words. **Copy table** copies detected rows and columns as tab-separated text for spreadsheets.
 
 ![OCR button on the capture toolbar](assets/ocr-toolbar.png)
 
@@ -187,7 +193,7 @@ downloaded separately. To publish future compatible updates, see the
 | General | Language, light/dark theme, startup with Windows, notifications, remembered area, screenshot cursor, capture folder |
 | Global shortcuts | Independently enable, disable and change area, full-screen and video shortcuts |
 | Format | PNG/JPEG, JPEG quality 1–100, full-screen editing or immediate save |
-| Record video | Video cursor, microphone and computer-audio switches |
+| Record video | Video cursor, microphone, computer audio, frame rate and quality |
 | Updates | Manual checking and optional startup checks for GitHub releases |
 
 Preferences save automatically; confirm shortcut changes with **Apply**. The full-screen shortcut starts disabled, with `Ctrl+Shift+F10` suggested. Occupied shortcuts produce an error while the previous working combination is retained.

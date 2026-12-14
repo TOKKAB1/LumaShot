@@ -1,7 +1,7 @@
 # Original LumaShot code and artwork: MIT. Bundled icons retain their own notices.
 LUMASHOT_LICENSE = 'MIT License\n\nCopyright (c) 2026 TOKKAB1\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the "Software"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n'
 
-# LumaShot 5.0.2 — Python + PySide6. Run: python LumaShot.py
+# LumaShot 5.1.4 — Python + PySide6. Run: python LumaShot.py
 """All user-visible copy, shared by the dashboard, tray and capture editor."""
 
 LANGUAGES = {"ro": "Română", "ru": "Русский", "en": "English"}
@@ -356,10 +356,18 @@ def text_font(mark):
     return font
 
 
-def mark_bounds(mark):
+def text_lines(mark):
     from PySide6.QtGui import QFontMetricsF
+    metrics = QFontMetricsF(text_font(mark))
+    return [(line, index * metrics.lineSpacing(), metrics.boundingRect(line or " "))
+            for index, line in enumerate(mark.text.split("\n"))]
+
+
+def mark_bounds(mark):
     if mark.kind == "text":
-        r = QFontMetricsF(text_font(mark)).boundingRect(mark.text or " ")
+        r = QRectF()
+        for _, baseline, bounds in text_lines(mark):
+            r = r.united(bounds.translated(0, baseline))
         return QRectF(mark.start.x()+r.x()*mark.text_scale_x, mark.start.y()+r.y(),
                       max(1, r.width()*mark.text_scale_x), max(1, r.height()))
     if mark.kind == "number":
@@ -464,7 +472,8 @@ def paint_mark(painter, mark):
         painter.setFont(text_font(mark))
         painter.translate(mark.start)
         painter.scale(mark.text_scale_x, 1)
-        painter.drawText(QPointF(), mark.text)
+        for line, baseline, _ in text_lines(mark):
+            painter.drawText(QPointF(0, baseline), line)
     elif mark.kind == "number":
         radius = mark.number_radius or 13 + mark.width
         painter.setBrush(color)
@@ -499,8 +508,8 @@ def render_crop(source, selection, marks, scale):
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen, QKeySequence
 from PySide6.QtWidgets import (
-    QApplication, QFrame, QHBoxLayout, QVBoxLayout, QLabel, QLineEdit,
-    QPushButton, QSpinBox, QWidget, QGridLayout,
+    QApplication, QFrame, QHBoxLayout, QVBoxLayout, QLabel, QPlainTextEdit,
+    QPushButton, QSpinBox, QWidget, QGridLayout, QDialog,
 )
 
 
@@ -551,10 +560,30 @@ LUCIDE_SVGS.update({
 })
 
 
-@lru_cache(maxsize=80)
+ACTION_GLYPHS = {
+    "menu_chevron": '<path d="m6 9 6 6 6-6"/>',
+    "zoom": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4m-12-9.5h5m-2.5-2.5v5"/>',
+    "zoom_out": '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4m-12-9.5h5"/>',
+    "file_png": '<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10Zm0 0v7h7M7 17l3-3 2 2 2-2 3 3"/>',
+    "back": '<path d="m11 5-7 7 7 7M4 12h16"/>',
+    "confirm": '<path d="m5 12 4 4L19 6"/>',
+    "redo_check": '<path d="M20 10a8 8 0 1 0-2 7m2-13v6h-6"/>',
+    "table": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M10 9v11"/>',
+    "trim_in": '<path d="M6 4v16m4-8h10m-7-3-3 3 3 3"/>',
+    "trim_out": '<path d="M18 4v16M4 12h10m-3-3 3 3-3 3"/>',
+    "gif": '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4Z"/>',
+}
+
+
+@lru_cache(maxsize=120)
 def ui_icon(name, color="#eeeaf8"):
     """Render once per name/color, then let QIcon choose the DPI-appropriate size."""
-    source = LUCIDE_SVGS[name]
+    if name in ACTION_GLYPHS:
+        source = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+                  'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+                  + ACTION_GLYPHS[name] + '</svg>')
+    else:
+        source = LUCIDE_SVGS[name]
     icon = QIcon()
     for mode, stroke in ((QIcon.Mode.Normal, color), (QIcon.Mode.Disabled, "#777286")):
         renderer = QSvgRenderer(QByteArray(source.replace("currentColor", stroke).encode("utf-8")))
@@ -570,6 +599,17 @@ def ui_icon(name, color="#eeeaf8"):
                 icon.addPixmap(pixmap, QIcon.Mode.Selected)
     return icon
 
+def describe_button(button, icon, hint, *, color=None, size=17):
+    foreground = color or QApplication.palette().color(QPalette.ColorRole.WindowText).name()
+    button.setIcon(ui_icon(icon, foreground))
+    button.setIconSize(QSize(size, size))
+    button.setToolTip(wrapped_tip(hint))
+    button.setAccessibleName(button.text() or hint.split("\n", 1)[0])
+    button.setAccessibleDescription(hint)
+    button.setAutoDefault(False)
+    button.setDefault(False)
+
+
 TOOLS = [
     ("move", "↔", "V"), ("pen", "✎", "P"), ("line", "╱", "L"),
     ("arrow", "↗", "A"), ("rect", "□", "R"),
@@ -583,19 +623,49 @@ COLORS = [
     "#ffffff", "#e5e7eb", "#9ca3af", "#4b5563", "#1f2937", "#111118",
 ]
 PANEL_STYLE = """
-QFrame#tools { background: #f2f2f7; border: 1px solid #b7b5c2; border-radius: 4px; }
-QPushButton { color: #353341; background: transparent; border: none;
-              border-radius: 3px; padding: 0; min-height: 0; }
-QPushButton:hover { background: #dedce8; }
-QPushButton:checked { background: #dcefe8; }
+QFrame#tools { background: #f2f2f7; border: 1px solid #b7b5c2; border-radius: 7px; }
+QPushButton { color: #353341; background: transparent; border: 1px solid transparent;
+              border-radius: 5px; padding: 0; min-height: 0; }
+QPushButton:hover:enabled { background: #dedce8; border-color: #b7b5c2; }
+QPushButton:pressed:enabled, QPushButton:checked { background: #dcefe8; border-color: #118769; }
+QPushButton::menu-indicator { image: none; width: 0; }
 QLabel { color: #353341; border: none; }
 QSpinBox { background: white; color: #353341; border: 1px solid #b7b5c2;
            border-radius: 3px; min-height: 24px; }
-QLineEdit { color: white; background: #252534; border: 2px solid #118769;
+QPlainTextEdit { color: white; background: #252534; border: 2px solid #118769;
             border-radius: 5px; padding: 7px; }
 QToolTip { color: #f7fffc; background: #163e3b; border: 1px solid #568c7e;
            padding: 7px; border-radius: 4px; font-size: 12px; }
 """
+
+
+class AnnotationInput(QPlainTextEdit):
+    confirmed = Signal()
+    cancelled = Signal()
+
+    def setText(self, text):
+        self.setPlainText(text)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancelled.emit()
+        elif event.key() in (Qt.Key.Key_Enter, Qt.Key.Key_Return) and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            self.confirmed.emit()
+        else:
+            super().keyPressEvent(event)
+
+
+def snap_annotation_endpoint(start, end, bounds):
+    delta = end - start
+    step = math.pi / 4
+    angle = round(math.atan2(delta.y(), delta.x()) / step) * step
+    direction = QPointF(round(math.cos(angle), 8), round(math.sin(angle), 8))
+    length = max(0, delta.x() * direction.x() + delta.y() * direction.y())
+    for component, negative, positive in ((direction.x(), start.x()-bounds.left(), bounds.right()-start.x()),
+                                           (direction.y(), start.y()-bounds.top(), bounds.bottom()-start.y())):
+        if component:
+            length = min(length, (positive if component > 0 else negative) / abs(component))
+    return start + direction * length
 
 
 class CaptureOverlay(QWidget):
@@ -623,6 +693,12 @@ class CaptureOverlay(QWidget):
         self.color = COLORS[1]
         self.stroke = 3
         self.editor = None
+        self.text_tools = None
+        self.annotation_size = 22
+        self.zoom = 1.0
+        self.view_offset = QPointF()
+        self.pan_origin = None
+        self.space_down = False
         self.editing_text_index = None
         self.ocr_dialog = None
         self.selected_mark = None
@@ -648,26 +724,26 @@ class CaptureOverlay(QWidget):
             self.scale = self.native_bounds.width() / self.width()
         super().resizeEvent(event)
 
-    def tool_button(self, key, callback, checkable=False):
+    def tool_button(self, key, callback=None, checkable=False, *, icon=None, width=30):
         button = QPushButton()
-        button.setFixedSize(26, 26)
-        button.setStyleSheet("QPushButton { min-height:26px; max-height:26px; padding:0; }")
-        button.setIcon(ui_icon(key, theme_colors(self.theme)["fg"]))
-        button.setIconSize(QSize(18, 18))
+        button.setFixedSize(width, 30)
+        button.setStyleSheet("QPushButton { min-height:0; padding:0; }")
         shortcut = {"copy": "Ctrl+C", "save": "Ctrl+S", "cancel": "Esc"}.get(key)
         tip = self.t(key) + ("\n" + shortcut if shortcut else "")
         if key == "ocr":
             tip += "\n" + self.t("tip_ocr")
         if key == "move":
             tip += "\n" + self.t("object_hint")
-        button.setToolTip(wrapped_tip(tip))
+        if key in ("line", "arrow"):
+            tip += "\n" + self.t("snap_line_tip")
+        describe_button(button, icon or key, tip, color=theme_colors(self.theme)["fg"],
+                        size=14 if width < 25 else 19)
         button.setToolTipDuration(12000)
         button.setAccessibleName(self.t(key))
         button.setCheckable(checkable)
-        button.setAutoDefault(False)
-        button.setDefault(False)
         button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        button.clicked.connect(callback)
+        if callback is not None:
+            button.clicked.connect(callback)
         return button
 
     def t(self, message_key, **values):
@@ -677,7 +753,7 @@ class CaptureOverlay(QWidget):
         frame = QFrame(self)
         frame.setObjectName("tools")
         layout = QVBoxLayout(frame)
-        layout.setContentsMargins(3, 3, 3, 3)
+        layout.setContentsMargins(2, 2, 2, 2)
         layout.setSpacing(1)
         self.tool_buttons = {}
         for key, glyph, shortcut in TOOLS:
@@ -727,14 +803,37 @@ class CaptureOverlay(QWidget):
         self.actions = QFrame(self)
         self.actions.setObjectName("tools")
         bottom = QHBoxLayout(self.actions)
-        bottom.setContentsMargins(3, 3, 3, 3)
+        bottom.setContentsMargins(2, 2, 2, 2)
         bottom.setSpacing(1)
         for key, callback in (("undo", self.undo), ("redo", self.redo)):
             bottom.addWidget(self.tool_button(key, callback))
         self.ocr_button = self.tool_button("ocr", self.start_ocr)
         self.ocr_button.setObjectName("ocr")
         bottom.addWidget(self.ocr_button)
-        for key in ("copy", "save", "cancel"):
+        fg = theme_colors(self.theme)["fg"]
+        self.zoom_button = self.tool_button("zoom_help", icon="zoom")
+        self.zoom_button.setObjectName("zoomCapture")
+        self.zoom_button.setAccessibleName(self.t("zoom_menu"))
+        menu = QMenu(self.zoom_button)
+        menu.addAction(ui_icon("zoom", fg), self.t("zoom_in"), lambda: self.change_zoom(1.25))
+        menu.addAction(ui_icon("zoom_out", fg), self.t("zoom_out"), lambda: self.change_zoom(.8))
+        menu.addAction(ui_icon("redo_check", fg), self.t("zoom_reset"), lambda: self.change_zoom(reset=True))
+        self.zoom_button.setMenu(menu)
+        bottom.addWidget(self.zoom_button)
+        bottom.addSpacing(4)
+        copy = self.tool_button("copy", lambda: self.complete("copy"))
+        copy.setObjectName("copy")
+        copy.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        copy.customContextMenuRequested.connect(lambda _: self.copy_more.showMenu())
+        bottom.addWidget(copy)
+        self.copy_more = self.tool_button("copy_more", icon="menu_chevron", width=22)
+        self.copy_more.setObjectName("copyOptions")
+        menu = QMenu(self.copy_more)
+        menu.addAction(ui_icon("copy", fg), self.t("copy_image"), lambda: self.complete("copy"))
+        menu.addAction(ui_icon("file_png", fg), self.t("copy_file"), lambda: self.complete("copy_file"))
+        self.copy_more.setMenu(menu)
+        bottom.addWidget(self.copy_more)
+        for key in ("save", "cancel"):
             button = self.tool_button(key, lambda checked=False, k=key: self.complete(k))
             button.setObjectName(key)
             bottom.addWidget(button)
@@ -818,17 +917,18 @@ class CaptureOverlay(QWidget):
         self.panel.adjustSize()
         self.actions.adjustSize()
         width, height = self.panel.width(), self.panel.height()
-        x = int(self.selection.right()) + 6
+        visible = self.view_rect(self.selection).intersected(QRectF(self.rect()))
+        x = int(visible.right()) + 6
         if x + width > self.width()-4:
-            x = int(self.selection.left())-width-6
+            x = int(visible.left())-width-6
         x = max(4, min(x, self.width()-width-4))
-        y = max(4, min(int(self.selection.bottom())-height, self.height()-height-4))
+        y = max(4, min(int(visible.bottom())-height, self.height()-height-4))
         self.panel.move(x, y)
         aw, ah = self.actions.width(), self.actions.height()
-        ax = max(4, min(int(self.selection.right())-aw, self.width()-aw-4))
-        ay = int(self.selection.bottom())+6
+        ax = max(4, min(int(visible.right())-aw, self.width()-aw-4))
+        ay = int(visible.bottom())+6
         if ay+ah > self.height()-4:
-            ay = int(self.selection.top())-ah-6
+            ay = int(visible.top())-ah-6
         ay = max(4, min(ay, self.height()-ah-4))
         action_rect = QRect(ax, ay, aw, ah)
         if action_rect.intersects(self.panel.geometry()):
@@ -841,10 +941,12 @@ class CaptureOverlay(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.drawImage(QRectF(self.rect()), self.screen_image)
+        p.drawImage(self.view_rect(QRectF(self.rect())), self.screen_image)
         p.fillRect(self.rect(), QColor(8, 8, 17, 145))
         if not self.selection.isEmpty():
             p.save()
+            p.translate(self.view_offset)
+            p.scale(self.zoom, self.zoom)
             p.setClipRect(self.selection)
             p.drawImage(QRectF(self.rect()), self.screen_image)
             for index, mark in enumerate(self.history.items):
@@ -855,6 +957,9 @@ class CaptureOverlay(QWidget):
                 paint_mark(p, self.active_mark)
             p.restore()
             p.setPen(QPen(QColor("#67cfb1"), 1, Qt.PenStyle.DashLine))
+            p.save()
+            p.translate(self.view_offset)
+            p.scale(self.zoom, self.zoom)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawRect(self.selection)
             if (self.tool == "move" and not self.shift_pressed and self.current_mark() is None) or not self.history.items:
@@ -869,9 +974,13 @@ class CaptureOverlay(QWidget):
                 p.setBrush(QColor("white"))
                 for point in self.object_handles().values():
                     p.drawRect(QRectF(point.x()-4, point.y()-4, 8, 8))
+            p.restore()
             label = f"{round(self.selection.width()*self.scale)} × {round(self.selection.height()*self.scale)} px"
+            if self.zoom != 1:
+                label += f"  ·  {round(self.zoom * 100)}%"
             p.setFont(QFont("Segoe UI", 10))
-            box = QRectF(self.selection.left(), max(5, self.selection.top()-30), 155, 25)
+            visible = self.view_rect(self.selection).intersected(QRectF(self.rect()))
+            box = QRectF(visible.left(), max(5, visible.top()-30), 190 if self.zoom != 1 else 155, 25)
             p.fillRect(box, QColor("#20212e"))
             p.setPen(QColor("#ffffff"))
             p.drawText(box, Qt.AlignmentFlag.AlignCenter, label)
@@ -901,6 +1010,36 @@ class CaptureOverlay(QWidget):
     def bounded(self, point):
         return QPointF(max(0, min(point.x(), self.width())),
                        max(0, min(point.y(), self.height())))
+
+    def image_point(self, point):
+        return (point - self.view_offset) / self.zoom
+
+    def view_rect(self, rect):
+        return QRectF(rect.topLeft() * self.zoom + self.view_offset, rect.size() * self.zoom)
+
+    def set_view_offset(self, point):
+        self.view_offset = QPointF(max(self.width() * (1-self.zoom), min(0, point.x())),
+                                  max(self.height() * (1-self.zoom), min(0, point.y())))
+        if not self.selection.isEmpty():
+            self.position_panel()
+        self.update()
+
+    def change_zoom(self, factor=1.0, anchor=None, reset=False):
+        if isinstance(self, RecordingOverlay) or self.selection.isEmpty() or self.drag_mode:
+            return
+        self.commit_text()
+        if anchor is None:
+            anchor = self.view_rect(self.selection).intersected(QRectF(self.rect())).center()
+        point = self.image_point(anchor)
+        self.zoom = 1.0 if reset else max(1.0, min(5.0, self.zoom * factor))
+        self.set_view_offset(anchor - point * self.zoom)
+
+    def wheelEvent(self, event):
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.change_zoom(1.25 ** (event.angleDelta().y()/120), event.position())
+            event.accept()
+        else:
+            super().wheelEvent(event)
 
     def current_mark(self):
         if self.selected_mark is not None and 0 <= self.selected_mark < len(self.history.items):
@@ -979,7 +1118,7 @@ class CaptureOverlay(QWidget):
     def mouseDoubleClickEvent(self, event):
         if self.tool == "move" and event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
             self.commit_text()
-            index = self.object_at(event.position())
+            index = self.object_at(self.image_point(event.position()))
             if index is not None and self.history.items[index].kind == "text":
                 self.selected_mark = index
                 self.drag_mode = None
@@ -988,6 +1127,11 @@ class CaptureOverlay(QWidget):
         super().mouseDoubleClickEvent(event)
 
     def mousePressEvent(self, event):
+        if self.zoom > 1 and (event.button() == Qt.MouseButton.MiddleButton or
+                              (self.space_down and event.button() == Qt.MouseButton.LeftButton)):
+            self.pan_origin = event.position() - self.view_offset
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
         if event.button() == Qt.MouseButton.RightButton:
             self.complete("cancel")
             return
@@ -995,7 +1139,7 @@ class CaptureOverlay(QWidget):
             return
         self.palette.hide()
         self.commit_text()
-        pos = self.bounded(event.position())
+        pos = self.bounded(self.image_point(event.position()))
         self.origin = pos
         self.shift_pressed = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         if self.tool == "move" and self.shift_pressed and not self.selection.isEmpty():
@@ -1024,7 +1168,10 @@ class CaptureOverlay(QWidget):
         self.update()
 
     def mouseMoveEvent(self, event):
-        pos = self.bounded(event.position())
+        if self.pan_origin is not None:
+            self.set_view_offset(event.position() - self.pan_origin)
+            return
+        pos = self.bounded(self.image_point(event.position()))
         self.shift_pressed = bool(event.modifiers() & Qt.KeyboardModifier.ShiftModifier)
         if self.drag_mode == "object":
             self.drag_object(pos)
@@ -1033,6 +1180,8 @@ class CaptureOverlay(QWidget):
         elif self.drag_mode == "draw" and self.active_mark:
             pos = QPointF(max(self.selection.left(), min(pos.x(), self.selection.right())),
                           max(self.selection.top(), min(pos.y(), self.selection.bottom())))
+            if self.shift_pressed and self.tool in ("line", "arrow"):
+                pos = snap_annotation_endpoint(self.active_mark.start, pos, self.selection)
             self.active_mark.end = pos
             if self.tool == "pen":
                 self.active_mark.points.append(pos)
@@ -1079,9 +1228,19 @@ class CaptureOverlay(QWidget):
         self.update()
 
     def mouseReleaseEvent(self, event):
+        if self.pan_origin is not None:
+            self.pan_origin = None
+            self.setCursor(Qt.CursorShape.CrossCursor)
+            return
         if event.button() != Qt.MouseButton.LeftButton:
             return
         if self.drag_mode == "draw" and self.active_mark:
+            if self.active_mark.kind in ("line", "arrow"):
+                point = self.image_point(event.position())
+                point = QPointF(max(self.selection.left(), min(point.x(), self.selection.right())),
+                                max(self.selection.top(), min(point.y(), self.selection.bottom())))
+                self.active_mark.end = (snap_annotation_endpoint(self.active_mark.start, point, self.selection)
+                                        if event.modifiers() & Qt.KeyboardModifier.ShiftModifier else point)
             self.history.add(self.active_mark)
             self.active_mark = None
         elif self.drag_mode == "object" and self.current_mark() is not None:
@@ -1097,39 +1256,80 @@ class CaptureOverlay(QWidget):
     def begin_text(self, pos, index=None):
         self.text_pos = pos
         self.editing_text_index = index
-        self.editor = QLineEdit(self)
-        self.editor.setPlaceholderText(self.t("text_prompt"))
+        self.text_tools = QFrame(self)
+        self.text_tools.setObjectName("tools")
+        layout = QVBoxLayout(self.text_tools)
+        layout.setContentsMargins(6, 6, 6, 6)
+        row = QHBoxLayout()
+        row.addWidget(QLabel(self.t("text_size")))
+        self.text_size = QSpinBox()
+        self.text_size.setRange(6, 512)
+        self.text_size.setSuffix(" px")
+        self.text_size.setAccessibleName(self.t("text_size"))
+        row.addWidget(self.text_size)
+        row.addStretch()
+        confirm = QPushButton(self.t("text_done"))
+        confirm.setStyleSheet("QPushButton { padding: 5px 9px; }")
+        describe_button(confirm, "confirm", self.t("text_confirm_tip"), color=theme_colors(self.theme)["fg"])
+        confirm.clicked.connect(self.commit_text)
+        row.addWidget(confirm)
+        layout.addLayout(row)
+        self.editor = AnnotationInput()
+        self.editor.setPlaceholderText(self.t("text_multiline"))
         self.editor.setAccessibleName(self.t("text"))
-        self.editor.setGeometry(max(0, min(int(pos.x()), self.width()-350)),
-                                max(0, min(int(pos.y())-25, self.height()-44)), 345, 40)
-        self.editor.returnPressed.connect(self.commit_text)
+        self.editor.setTabChangesFocus(True)
+        self.editor.confirmed.connect(self.commit_text)
+        self.editor.cancelled.connect(self.cancel_text)
+        layout.addWidget(self.editor, 1)
+        size = self.annotation_size
         if index is not None:
             mark = self.history.items[index]
-            self.editor.setText(mark.text)
-            font = text_font(mark)
-            font.setPixelSize(min(28, font.pixelSize()))
-            self.editor.setFont(font)
+            self.editor.setPlainText(mark.text)
+            size = round(mark.font_size or 16 + mark.width*2)
             self.editor.selectAll()
-        self.editor.show()
+        self.text_size.setValue(size)
+        self.text_size.valueChanged.connect(self.update_text_font)
+        self.update_text_font(size)
+        anchor = self.view_rect(QRectF(pos, pos)).topLeft()
+        w, h = min(360, self.width()), min(150, self.height())
+        self.text_tools.setGeometry(max(0, min(int(anchor.x()), self.width()-w)),
+                                    max(0, min(int(anchor.y()), self.height()-h)), w, h)
+        self.text_tools.show()
+        self.text_tools.raise_()
         self.editor.setFocus()
+
+    def update_text_font(self, size):
+        font = QFont("Segoe UI")
+        font.setPixelSize(min(36, size))
+        self.editor.setFont(font)
+
+    def cancel_text(self):
+        if self.editor:
+            self.text_tools.hide()
+            self.text_tools.deleteLater()
+            self.text_tools = self.editor = None
+            self.editing_text_index = None
+            self.setFocus()
+            self.update()
 
     def commit_text(self):
         if self.editor:
-            text = self.editor.text().strip()
-            self.editor.deleteLater()
-            self.editor = None
-            index, self.editing_text_index = self.editing_text_index, None
+            text = self.editor.toPlainText().strip()
+            size, index = self.text_size.value(), self.editing_text_index
+            self.cancel_text()
             if index is not None:
                 if text:
                     mark = deepcopy(self.history.items[index])
                     mark.text = text
+                    mark.font_size = size
                     self.history.replace(index, mark)
                 else:
                     self.history.remove(index)
                     self.selected_mark = None
             elif text:
+                self.annotation_size = size
                 self.history.add(Mark("text", self.text_pos, self.text_pos,
-                                      self.color, self.stroke, text))
+                                      self.color, self.stroke, text, font_size=size))
             self.setFocus()
             self.update()
 
@@ -1164,6 +1364,9 @@ class CaptureOverlay(QWidget):
             self.finished.emit(action, image)
 
     def keyPressEvent(self, event):
+        if event.key() == Qt.Key.Key_Space and self.zoom > 1 and not self.editor:
+            self.space_down = True
+            return
         if event.key() == Qt.Key.Key_Shift:
             self.shift_pressed = True
             self.update()
@@ -1172,14 +1375,13 @@ class CaptureOverlay(QWidget):
             if self.palette.isVisible():
                 self.palette.hide()
             elif self.editor:
-                self.editor.deleteLater()
-                self.editor = None
-                self.editing_text_index = None
-                self.setFocus()
+                self.cancel_text()
             else:
                 self.complete("cancel")
             return
-        if event.matches(QKeySequence.StandardKey.Copy):
+        if event.key() == Qt.Key.Key_0 and event.modifiers() == Qt.KeyboardModifier.ControlModifier:
+            self.change_zoom(reset=True)
+        elif event.matches(QKeySequence.StandardKey.Copy):
             self.complete("copy")
         elif event.matches(QKeySequence.StandardKey.Save):
             self.complete("save")
@@ -1192,7 +1394,7 @@ class CaptureOverlay(QWidget):
             self.selected_mark = None
             self.update()
         elif event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            # Enter only confirms an active text annotation, handled by QLineEdit.
+            # Enter confirms text only while its editor is active.
             event.accept()
         elif not event.modifiers():
             for key, glyph, shortcut in TOOLS:
@@ -1203,6 +1405,8 @@ class CaptureOverlay(QWidget):
             super().keyPressEvent(event)
 
     def keyReleaseEvent(self, event):
+        if event.key() == Qt.Key.Key_Space:
+            self.space_down = False
         if event.key() == Qt.Key.Key_Shift:
             self.shift_pressed = False
             self.update()
@@ -1577,7 +1781,7 @@ import struct
 import threading
 import time
 from contextlib import contextmanager
-from PySide6.QtCore import QObject, QUrl, QEvent
+from PySide6.QtCore import QObject, QUrl, QEvent, QMimeData
 
 
 class JsonSettings:
@@ -1592,7 +1796,8 @@ class JsonSettings:
                          full_hotkey_enabled=False, full_hotkey="Ctrl+Shift+F10",
                          record_hotkey_enabled=True, record_hotkey="Ctrl+Shift+F11", save_format="PNG",
                          jpeg_quality=95, full_action="edit", last_area={}, microphone=False,
-                         system_audio=False, folder=str(Path(QStandardPaths.writableLocation(
+                         system_audio=False, video_fps=20, video_profile="balanced",
+                         folder=str(Path(QStandardPaths.writableLocation(
                              QStandardPaths.StandardLocation.PicturesLocation)) / "LumaShot"))
         existed = self.path.exists()
         try:
@@ -1871,17 +2076,22 @@ def mix_audio(blocks, frames=960):
     return (np.clip(result, -1, 1) * 32767).astype("<i2").tobytes()
 
 
+VIDEO_FPS = (15, 20, 24, 30, 60)
+VIDEO_PROFILES = {"small": .55, "balanced": 1.0, "high": 1.65}
+
+
 class VideoRecording(QObject):
     finished = Signal(str, str)
     audio_failed = Signal(str, str)
     started = Signal()
     paused_changed = Signal(bool)
 
-    def __init__(self, rect, path, cursor=False, parent=None, grab_factory=DesktopGrab):
+    def __init__(self, rect, path, cursor=False, parent=None, grab_factory=DesktopGrab, *, fps=20, profile="balanced"):
         super().__init__(parent)
         from PySide6.QtMultimedia import (QAudioBufferInput, QAudioFormat, QMediaCaptureSession,
             QMediaFormat, QMediaRecorder, QVideoFrameInput, QVideoFrameFormat)
         self.path, self.cursor = str(path), cursor
+        self.fps = fps if fps in VIDEO_FPS else 20
         self.error = ""
         self.sources = {}
         self.audio_enabled = {}
@@ -1905,16 +2115,18 @@ class VideoRecording(QObject):
         fmt.setAudioCodec(QMediaFormat.AudioCodec.AAC)
         self.recorder.setMediaFormat(fmt)
         self.recorder.setVideoResolution(self.size)
-        self.recorder.setVideoFrameRate(20)
+        self.recorder.setVideoFrameRate(self.fps)
         self.recorder.setQuality(QMediaRecorder.Quality.HighQuality)
         self.recorder.setEncodingMode(QMediaRecorder.EncodingMode.AverageBitRateEncoding)
-        self.recorder.setVideoBitRate(max(2000000, min(30000000, self.size.width()*self.size.height()*4)))
+        bitrate = max(2000000, min(30000000, self.size.width()*self.size.height()*4))
+        multiplier = VIDEO_PROFILES.get(profile, 1.0)
+        self.recorder.setVideoBitRate(round(bitrate * multiplier))
         self.recorder.setAudioSampleRate(48000)
         self.recorder.setAudioChannelCount(2)
         self.recorder.setAudioBitRate(256000)
         self.recorder.setOutputLocation(QUrl.fromLocalFile(self.path))
         video_format = QVideoFrameFormat(self.size, QVideoFrameFormat.PixelFormat.Format_BGRX8888)
-        video_format.setStreamFrameRate(20)
+        video_format.setStreamFrameRate(self.fps)
         self.video_input = QVideoFrameInput(video_format, self)
         self.session.setVideoFrameInput(self.video_input)
         self.audio_format = QAudioFormat()
@@ -1951,7 +2163,7 @@ class VideoRecording(QObject):
         self.start_time = time.monotonic()
         self.recorder.record()
         if not self.done:
-            self.timer.start(10)
+            self.timer.start(min(10, max(4, 500 // self.fps)))
         QTimer.singleShot(5000, self.check_started)
 
     def check_started(self):
@@ -2058,9 +2270,9 @@ class VideoRecording(QObject):
                     image = padded
                 frame = QVideoFrame(image)
                 frame.setStartTime(round(elapsed * 1000000))
-                frame.setEndTime(round((elapsed + .05) * 1000000))
+                frame.setEndTime(round((elapsed + 1/self.fps) * 1000000))
                 if self.video_input.sendVideoFrame(frame):
-                    self.next_video = (int(elapsed*20)+1) / 20
+                    self.next_video = (int(elapsed*self.fps)+1) / self.fps
             # A stalled encoder must not build an ever-growing A/V delay.
             if elapsed - self.audio_frames / 48000 > 3:
                 raise RuntimeError("Encoder cannot keep up with the selected area")
@@ -2165,8 +2377,8 @@ def place_recording_bar(widget, region):
                      info.work.bottom-info.work.top)
         # Moving to another DPI can resize the HWND; anchor again using its new size.
         for _ in range(2):
-            position = recording_bar_position(region, native_window_rect(widget).size(), work)
-            if not user.SetWindowPos(int(widget.winId()), None, position.x(), position.y(), 0, 0, 0x0015):
+            point = recording_bar_position(region, native_window_rect(widget).size(), work)
+            if not user.SetWindowPos(int(widget.winId()), None, point.x(), point.y(), 0, 0, 0x0015):
                 raise OSError("Cannot position recording controls")
 
 
@@ -2469,7 +2681,6 @@ class RecordingControls(QWidget):
 
 
 
-from PySide6.QtWidgets import QDialog
 import tempfile
 import shutil
 import subprocess
@@ -2591,6 +2802,43 @@ def save_video_draft(source, target, overwrite=False, progress=None):
             temporary.unlink()
 
 
+def video_export_tool():
+    import shutil
+    tool = shutil.which("ffmpeg")
+    if tool and Path(tool).is_absolute():
+        return tool
+    try:
+        import imageio_ffmpeg
+        tool = Path(imageio_ffmpeg.get_ffmpeg_exe())
+        return str(tool) if tool.is_absolute() and tool.is_file() else None
+    except (ImportError, RuntimeError, OSError):
+        return None
+
+
+def export_video_clip(tool, source, target, start, end, gif=False, overwrite=False, progress=None):
+    if not tool or not 0 <= start < end:
+        raise ValueError("Invalid export range or missing FFmpeg")
+    if gif and end-start > 30:
+        raise ValueError("GIF: maximum 30 seconds")
+    if Path(source).resolve() == Path(target).resolve():
+        raise ValueError("Source and destination must differ")
+    with tempfile.TemporaryDirectory(prefix="LumaShot-video-export-") as folder:
+        encoded = Path(folder) / ("clip.gif" if gif else "clip.mp4")
+        args = [tool, "-hide_banner", "-loglevel", "error", "-nostdin",
+                "-ss", f"{start:.3f}", "-i", str(source), "-t", f"{end-start:.3f}"]
+        if gif:
+            args += ["-an", "-vf", "fps=12,scale='min(960,iw)':-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse"]
+        else:
+            args += ["-map", "0:v:0", "-map", "0:a:0?", "-c:v", "libx264", "-preset", "fast",
+                     "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart"]
+        result = subprocess.run([*args, str(encoded)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.PIPE, timeout=3600,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if result.returncode or not encoded.is_file() or encoded.stat().st_size < 64:
+            raise OSError(result.stderr.decode("utf-8", "replace").strip()[:500] or "No video exported")
+        save_video_draft(encoded, target, overwrite, progress)
+
+
 class VideoReview(QDialog):
     saved = Signal(str)
     copy_done = Signal(str, str)
@@ -2603,6 +2851,8 @@ class VideoReview(QDialog):
         self.draft, self.folder, self.lang = draft, Path(folder), language
         self.saved_path = None
         self.saving = self.allow_close = False
+        self.saving_gif = False
+        self.export_tool = video_export_tool()
         self.setWindowTitle(self.t("review"))
         self.setWindowIcon(app_icon())
         self.setWindowModality(Qt.WindowModality.ApplicationModal)
@@ -2629,6 +2879,8 @@ class VideoReview(QDialog):
         self.player.setVideoSink(self.video_sink)
         controls = QHBoxLayout()
         self.play_button = QPushButton(self.t("video_play"))
+        self.foreground = QApplication.palette().color(QPalette.ColorRole.WindowText).name()
+        describe_button(self.play_button, "resume", self.t("video_play"))
         self.play_button.clicked.connect(self.toggle_playback)
         controls.addWidget(self.play_button)
         self.seek = QSlider(Qt.Orientation.Horizontal)
@@ -2639,30 +2891,79 @@ class VideoReview(QDialog):
         self.time_label = QLabel("00:00 / 00:00")
         controls.addWidget(self.time_label)
         self.mute = QPushButton()
-        self.foreground = QApplication.palette().color(QPalette.ColorRole.WindowText).name()
         self.mute.setCheckable(True)
-        self.mute.setIcon(ui_icon("volume-2", self.foreground))
-        self.mute.setToolTip(self.t("video_mute"))
-        self.mute.setAccessibleName(self.t("video_mute"))
+        describe_button(self.mute, "volume-2", self.t("video_mute"))
         self.mute.toggled.connect(self.change_mute)
         controls.addWidget(self.mute)
         layout.addLayout(controls)
+        trim = QGridLayout()
+        self.trim_start = QDoubleSpinBox()
+        self.trim_end = QDoubleSpinBox()
+        for column, (edge, control) in enumerate((("start", self.trim_start), ("end", self.trim_end))):
+            key = "trim_" + edge
+            control.setDecimals(3)
+            control.setRange(0, 0)
+            control.setSingleStep(.25)
+            control.setSuffix(" s")
+            control.setAccessibleName(self.t(key))
+            control.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+            control.setMinimumWidth(100)
+            control.setToolTip(wrapped_tip(self.t("trim_seconds_tip")))
+            label = QLabel(self.t(key))
+            label.setBuddy(control)
+            trim.addWidget(label, column, 0)
+            trim.addWidget(control, column, 1)
+            button = QPushButton(self.t("trim_mark_" + edge))
+            describe_button(button, "trim_in" if column == 0 else "trim_out", self.t("trim_mark_" + edge + "_tip"))
+            button.clicked.connect(lambda checked=False, spin=control: spin.setValue(self.player.position()/1000))
+            trim.addWidget(button, column, 2)
+        self.trim_widget = QFrame()
+        self.trim_widget.setObjectName("card")
+        trim_layout = QVBoxLayout(self.trim_widget)
+        heading = QHBoxLayout()
+        heading.addWidget(QLabel(self.t("trim_title")))
+        heading.addStretch()
+        reset = QPushButton(self.t("trim_reset"))
+        describe_button(reset, "redo_check", self.t("trim_reset_tip"))
+        reset.clicked.connect(self.reset_trim)
+        heading.addWidget(reset)
+        trim_layout.addLayout(heading)
+        trim_layout.addLayout(trim)
+        self.trim_length = QLabel()
+        self.trim_length.setObjectName("muted")
+        trim_layout.addWidget(self.trim_length)
+        self.trim_widget.setEnabled(bool(self.export_tool))
+        if not self.export_tool:
+            self.trim_widget.hide()
+            dependency_note = QLabel(self.t("trim_missing"))
+            dependency_note.setObjectName("muted")
+            dependency_note.setWordWrap(True)
+            layout.addWidget(dependency_note)
+        self.trim_start.valueChanged.connect(self.trim_changed)
+        self.trim_end.valueChanged.connect(self.trim_changed)
+        layout.addWidget(self.trim_widget)
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         actions = QHBoxLayout()
         self.discard_button = QPushButton(self.t("video_discard"))
+        describe_button(self.discard_button, "cancel", self.t("video_discard"))
         self.discard_button.clicked.connect(self.discard)
         actions.addWidget(self.discard_button)
         actions.addStretch()
         self.save_button = QPushButton(self.t("video_save"))
         self.save_button.setObjectName("primary")
+        describe_button(self.save_button, "save", self.t("video_save_hint"), color="#ffffff")
         menu = QMenu(self.save_button)
-        default = menu.addAction(self.t("video_default"))
+        default = menu.addAction(ui_icon("save", self.foreground), self.t("video_default"))
         default.setToolTip(wrapped_tip(str(self.folder)))
         default.triggered.connect(self.save_default)
-        custom = menu.addAction(self.t("video_custom"))
+        custom = menu.addAction(ui_icon("folder", self.foreground), self.t("video_custom"))
         custom.triggered.connect(self.save_custom)
+        menu.addSeparator()
+        self.gif_action = menu.addAction(ui_icon("gif", self.foreground), self.t("export_gif"), self.save_gif)
+        self.gif_action.setEnabled(bool(self.export_tool))
+        self.gif_action.setToolTip(self.t("gif_tip" if self.export_tool else "trim_missing"))
         menu.setToolTipsVisible(True)
         self.save_button.setMenu(menu)
         actions.addWidget(self.save_button)
@@ -2700,24 +3001,66 @@ class VideoReview(QDialog):
 
     def duration_changed(self, duration):
         self.seek.setRange(0, max(0, duration))
+        old_max = self.trim_end.maximum()
+        end = self.trim_end.value()
+        beginning = self.trim_start.value()
+        if duration > 0:
+            limit = duration / 1000
+            self.trim_start.blockSignals(True)
+            self.trim_end.blockSignals(True)
+            self.trim_start.setMaximum(max(0, limit-.001))
+            self.trim_end.setMinimum(.001)
+            self.trim_end.setMaximum(limit)
+            self.trim_end.setValue(limit if end == old_max else min(end, limit))
+            self.trim_start.setValue(min(beginning, max(0, self.trim_end.value()-.001)))
+            self.trim_start.blockSignals(False)
+            self.trim_end.blockSignals(False)
         self.position_changed(self.player.position())
+        self.show_trim_length()
+
+    def trim_changed(self, value):
+        if self.trim_end.value() <= self.trim_start.value():
+            if self.sender() == self.trim_start:
+                self.trim_end.setValue(min(self.trim_end.maximum(), self.trim_start.value() + .001))
+            else:
+                self.trim_start.setValue(max(0, self.trim_end.value() - .001))
+        self.show_trim_length()
+
+    def show_trim_length(self):
+        milliseconds = round((self.trim_end.value() - self.trim_start.value()) * 1000)
+        text = self.clock(milliseconds)
+        if milliseconds % 1000:
+            text += f".{milliseconds % 1000:03d}"
+        self.trim_length.setText(self.t("trim_length", time=text))
+
+    def reset_trim(self):
+        self.trim_start.setValue(0)
+        self.trim_end.setValue(self.trim_end.maximum())
 
     def position_changed(self, position):
+        if (self.export_tool and self.trim_end.value() > 0 and
+                position >= round(self.trim_end.value()*1000) and
+                self.trim_end.value() < self.player.duration()/1000 and self.player.isPlaying()):
+            self.player.pause()
         if not self.seek.isSliderDown():
             self.seek.setValue(position)
         self.time_label.setText(self.clock(position)+" / "+self.clock(self.player.duration()))
 
     def playback_changed(self, state):
         from PySide6.QtMultimedia import QMediaPlayer
-        self.play_button.setText(self.t("video_pause_playback" if state == QMediaPlayer.PlaybackState.PlayingState else "video_play"))
+        playing = state == QMediaPlayer.PlaybackState.PlayingState
+        self.play_button.setText(self.t("video_pause_playback" if playing else "video_play"))
+        describe_button(self.play_button, "pause" if playing else "resume", self.play_button.text())
 
     def toggle_playback(self):
         from PySide6.QtMultimedia import QMediaPlayer
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
         else:
-            if self.player.position() >= self.player.duration():
-                self.player.setPosition(0)
+            start = round(self.trim_start.value()*1000)
+            end = round(self.trim_end.value()*1000) or self.player.duration()
+            if not start <= self.player.position() < end:
+                self.player.setPosition(start)
             self.player.play()
 
     def release_player(self):
@@ -2726,9 +3069,8 @@ class VideoReview(QDialog):
 
     def change_mute(self, muted):
         self.audio.setMuted(muted)
-        self.mute.setIcon(ui_icon("volume-x" if muted else "volume-2", self.foreground))
-        self.mute.setToolTip(self.t("video_unmute" if muted else "video_mute"))
-        self.mute.setAccessibleName(self.mute.toolTip())
+        describe_button(self.mute, "volume-x" if muted else "volume-2",
+                        self.t("video_unmute" if muted else "video_mute"))
 
     def save_default(self):
         self.save_to(self.folder/self.draft.path.name)
@@ -2741,17 +3083,38 @@ class VideoReview(QDialog):
                 target = target.with_suffix(".mp4")
             self.save_to(target, overwrite=True)
 
-    def save_to(self, target, overwrite=False):
+    def save_gif(self):
+        if self.trim_end.value() - self.trim_start.value() > 30:
+            self.status.setText(self.t("gif_tip"))
+            return
+        path, _ = QFileDialog.getSaveFileName(self, self.t("export_gif"),
+                                             str(self.folder / self.draft.path.with_suffix(".gif").name), "GIF (*.gif)")
+        if path:
+            self.save_to(Path(path).with_suffix(".gif"), overwrite=True, gif=True)
+
+    def save_to(self, target, overwrite=False, *, gif=False):
         if self.saving or self.allow_close:
             return
+        start, end = self.trim_start.value(), self.trim_end.value()
+        duration = self.player.duration() / 1000
+        trim = bool(self.export_tool and duration > 0 and (start > 0 or end < duration))
+        if gif and not 0 < end-start <= 30:
+            self.status.setText(self.t("gif_tip"))
+            return
         self.saving = True
+        self.saving_gif = gif
         self.release_player()
+        self.trim_widget.setEnabled(False)
         for button in (self.save_button, self.discard_button, self.play_button, self.mute, self.seek):
             button.setEnabled(False)
         self.status.setText(self.t("video_saving", percent=0))
         def copy():
             try:
-                save_video_draft(self.draft.path, target, overwrite, self.copy_progress.emit)
+                if trim or gif:
+                    export_video_clip(self.export_tool, self.draft.path, target, start, end, gif, overwrite,
+                                      self.copy_progress.emit)
+                else:
+                    save_video_draft(self.draft.path, target, overwrite, self.copy_progress.emit)
                 self.copy_done.emit(str(target), "")
             except Exception as error:
                 self.copy_done.emit("", str(error))
@@ -2759,11 +3122,13 @@ class VideoReview(QDialog):
 
     def saved_result(self, path, error):
         self.saving = False
-        if error:
+        finished_gif, self.saving_gif = self.saving_gif, False
+        if error or finished_gif:
+            self.trim_widget.setEnabled(bool(self.export_tool))
             for button in (self.save_button, self.discard_button, self.play_button, self.mute, self.seek):
                 button.setEnabled(True)
-            self.status.setText(self.t("video_save_error", detail=error))
             self.player.setSource(QUrl.fromLocalFile(str(self.draft.path)))
+            self.status.setText(self.t("video_save_error", detail=error) if error else self.t("gif_saved", path=path))
             return
         self.saved_path = path
         self.allow_close = True
@@ -2798,7 +3163,7 @@ class VideoReview(QDialog):
 # Windows' built-in OCR is called through its supported WinRT API in Windows
 # PowerShell 5.1. No image or recognized text is uploaded or logged.
 import base64
-from PySide6.QtWidgets import QPlainTextEdit, QProgressBar
+from PySide6.QtWidgets import QProgressBar, QDoubleSpinBox
 from PySide6.QtGui import QDesktopServices
 
 OCR_SCRIPT = r'''
@@ -2856,6 +3221,19 @@ try {
         $reply.code = ''
         $reply.text = ($result.Lines | ForEach-Object { $_.Text }) -join "`n"
         $reply.language = $engine.RecognizerLanguage.LanguageTag
+        $xScale = [double]$decoder.PixelWidth / $transform.ScaledWidth
+        $yScale = [double]$decoder.PixelHeight / $transform.ScaledHeight
+        $reply.words = @(
+            $lineNumber = 0
+            foreach ($line in $result.Lines) {
+                foreach ($word in $line.Words) {
+                    $box = $word.BoundingRect
+                    @{text=$word.Text; line=$lineNumber; x=$box.X*$xScale; y=$box.Y*$yScale;
+                      w=$box.Width*$xScale; h=$box.Height*$yScale}
+                }
+                $lineNumber++
+            }
+        )
     }
 } catch {
     $reply.detail = $_.Exception.Message
@@ -2992,6 +3370,182 @@ class OcrJob(QObject):
         self.cancelled.set()
 
 
+def copy_png_file(image):
+    # Explorer requires a real file. Keep it available across app exits and
+    # clean only our own older exports on subsequent copies.
+    directory = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.CacheLocation)) / "clipboard"
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        clipboard = QApplication.clipboard()
+        current = {url.toLocalFile() for url in clipboard.mimeData().urls()} if clipboard.mimeData() else set()
+        for old in directory.glob("LumaShot-*.png"):
+            try:
+                if str(old) not in current and time.time() - old.stat().st_mtime > 7*86400:
+                    old.unlink()
+            except OSError:
+                pass
+        with tempfile.NamedTemporaryFile(prefix="LumaShot-", suffix=".png", dir=directory, delete=False) as stream:
+            path = Path(stream.name)
+        if not image.save(str(path), "PNG"):
+            path.unlink(missing_ok=True)
+            raise OSError("No PNG written")
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(path))])
+        clipboard.setMimeData(mime)
+        return path
+    except (OSError, ValueError) as error:
+        raise OSError(str(error)) from error
+
+
+def ocr_table(words):
+    """Export only rows with recurring, spatially separated column starts."""
+    from statistics import median
+    if len(words) < 4:
+        return ""
+    height = median(box.height() for _, _, box in words)
+    rows = []
+    for word in sorted(words, key=lambda word: word[2].center().y()):
+        y = word[2].center().y()
+        if not rows or abs(y - rows[-1][0]) > height * .65:
+            rows.append((y, []))
+        rows[-1][1].append(word)
+    cells = []
+    for _, row in rows:
+        columns = []
+        for _, value, box in sorted(row, key=lambda word: word[2].left()):
+            if columns and box.left() - columns[-1][1] < height * 1.35:
+                left, right, label = columns[-1]
+                columns[-1] = (left, max(right, box.right()), label + " " + value)
+            else:
+                columns.append((box.left(), box.right(), value))
+        cells.append(columns)
+    if len(cells) < 2:
+        return ""
+    tolerance = height * .9
+    anchors = []
+    for row_number, row in enumerate(cells):
+        for x, _, _ in row:
+            match = next((a for a in anchors if abs(x-a[0]) <= tolerance), None)
+            if match is None:
+                anchors.append((x, {row_number}))
+            else:
+                match[1].add(row_number)
+    columns = sorted(x for x, occurrences in anchors if len(occurrences) >= 2)
+    if not 2 <= len(columns) <= 20:
+        return ""
+    output = []
+    for row in cells:
+        values = [""] * len(columns)
+        for x, _, label in row:
+            column = min(range(len(columns)), key=lambda index: abs(x-columns[index]))
+            if abs(x-columns[column]) > tolerance or values[column]:
+                return ""
+            # Spreadsheet programs must interpret OCR output as text, not formulas.
+            if label.lstrip().startswith(("=", "+", "-", "@")) and not re.fullmatch(r"[+-]?\d+(?:[.,]\d+)?", label):
+                label = "'" + label
+            values[column] = label
+        output.append("\t".join(values))
+    if sum(len(row) >= 2 for row in cells) < 2:
+        return ""
+    return "\n".join(output)
+
+
+class OcrImage(QWidget):
+    changed = Signal()
+    copy_requested = Signal()
+
+    def __init__(self, image):
+        super().__init__()
+        self.image = image
+        self.words = []
+        self.selection = []
+        self.start = None
+        self.drag_rect = QRectF()
+        self.setMinimumSize(200, 120)
+        self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
+    def picture(self):
+        size = self.image.size().scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        return QRectF((self.width()-size.width())/2, (self.height()-size.height())/2,
+                      size.width(), size.height())
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.fillRect(self.rect(), self.palette().base())
+        picture = self.picture()
+        painter.drawImage(picture, self.image)
+        scale = picture.width() / max(1, self.image.width())
+        painter.translate(picture.topLeft())
+        painter.scale(scale, scale)
+        selected = set(self.selection)
+        for index, (_, _, box) in enumerate(self.words):
+            painter.setPen(QPen(QColor("#118769"), max(1, 1/max(.01, scale))))
+            painter.setBrush(QColor(17, 135, 105, 110 if index in selected else 18))
+            painter.drawRect(box)
+        painter.resetTransform()
+        if not self.drag_rect.isEmpty():
+            painter.setPen(QPen(QColor("#118769"), 1, Qt.PenStyle.DashLine))
+            painter.setBrush(QColor(17, 135, 105, 32))
+            painter.drawRect(self.drag_rect.intersected(picture))
+        painter.end()
+
+    def select_to(self, point):
+        picture = self.picture()
+        scale = picture.width() / max(1, self.image.width())
+        if not scale:
+            return
+        first, last = (self.start-picture.topLeft())/scale, (point-picture.topLeft())/scale
+        selection = QRectF(first, last).normalized()
+        if (point-self.start).manhattanLength() < 4:
+            self.selection = [i for i, (_, _, box) in enumerate(self.words) if box.contains(last)]
+        else:
+            self.selection = [i for i, (_, _, box) in enumerate(self.words) if selection.intersects(box)]
+        self.update()
+        self.changed.emit()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setFocus()
+            self.start = event.position()
+            self.select_to(self.start)
+
+    def keyPressEvent(self, event):
+        if event.matches(QKeySequence.StandardKey.Copy):
+            self.copy_requested.emit()
+        elif event.matches(QKeySequence.StandardKey.SelectAll):
+            self.selection = list(range(len(self.words)))
+            self.update()
+            self.changed.emit()
+        else:
+            super().keyPressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if self.start is not None:
+            self.drag_rect = QRectF(self.start, event.position()).normalized()
+            self.select_to(event.position())
+
+    def mouseReleaseEvent(self, event):
+        if self.start is not None and event.button() == Qt.MouseButton.LeftButton:
+            self.drag_rect = QRectF()
+            self.select_to(event.position())
+            self.start = None
+
+    def set_words(self, words):
+        self.words = [(word["line"], word["text"], QRectF(word["x"], word["y"], word["w"], word["h"]))
+                      for word in words]
+        self.selection = []
+        self.update()
+        self.changed.emit()
+
+    def selected_text(self):
+        lines = {}
+        for index in self.selection:
+            line, value, _ = self.words[index]
+            lines.setdefault(line, []).append(value)
+        return "\n".join(" ".join(words) for words in lines.values())
+
+
 class OcrDialog(QDialog):
     def __init__(self, image, language, theme="light", parent=None, backend=recognize_text):
         flags = Qt.WindowType.Dialog
@@ -3029,13 +3583,29 @@ QProgressBar::chunk {{ background: {colors['accent']}; }}
         self.languages.currentIndexChanged.connect(self.start_recognition)
         row.addWidget(self.languages, 1)
         self.retry = QPushButton(self.t("ocr_retry"))
+        describe_button(self.retry, "redo_check", self.t("ocr_retry_tip"), color=colors["fg"])
         self.retry.clicked.connect(self.start_recognition)
         row.addWidget(self.retry)
         layout.addLayout(row)
         self.editor = QPlainTextEdit()
         self.editor.setAccessibleName(self.t("ocr_result"))
         self.editor.textChanged.connect(self.refresh_copy)
-        layout.addWidget(self.editor, 1)
+        self.views = QTabWidget()
+        self.views.addTab(self.editor, self.t("ocr_text_tab"))
+        self.image_view = OcrImage(self.image)
+        self.image_view.setAccessibleName(self.t("ocr_image_tab"))
+        self.image_view.setToolTip(wrapped_tip(self.t("ocr_image_tip")))
+        self.views.addTab(self.image_view, self.t("ocr_image_tab"))
+        self.views.setTabEnabled(1, False)
+        self.table_text = ""
+        self.views.currentChanged.connect(self.refresh_copy)
+        self.image_view.changed.connect(self.refresh_copy)
+        layout.addWidget(self.views, 1)
+        self.selection_hint = QLabel()
+        self.selection_hint.setObjectName("muted")
+        self.selection_hint.setWordWrap(True)
+        self.selection_hint.hide()
+        layout.addWidget(self.selection_hint)
         self.progress = QProgressBar()
         self.progress.setRange(0, 0)
         self.progress.setTextVisible(False)
@@ -3050,13 +3620,20 @@ QProgressBar::chunk {{ background: {colors['accent']}; }}
         self.windows_languages.hide()
         footer.addWidget(self.windows_languages)
         footer.addStretch()
+        self.table_copy = QPushButton(self.t("ocr_copy_table"))
+        describe_button(self.table_copy, "table", self.t("ocr_table_tip"), color=colors["fg"])
+        self.table_copy.clicked.connect(self.copy_table)
+        self.table_copy.hide()
+        self.table_copy.setAutoDefault(False)
+        footer.addWidget(self.table_copy)
         close = QPushButton(self.t("ocr_close"))
+        describe_button(close, "back", self.t("ocr_close"), color=colors["fg"])
         close.clicked.connect(self.reject)
         self.copy = QPushButton(self.t("ocr_copy"))
         self.copy.setObjectName("primary")
-        self.copy.setIcon(ui_icon("copy", "#ffffff"))
-        self.copy.setToolTip(wrapped_tip(self.t("ocr_copy_tip")))
+        describe_button(self.copy, "copy", self.t("ocr_copy_tip"), color="#ffffff")
         self.copy.clicked.connect(self.copy_text)
+        self.image_view.copy_requested.connect(self.copy_text)
         for button in (close, self.copy, self.retry, self.windows_languages):
             button.setAutoDefault(False)
             button.setDefault(False)
@@ -3073,6 +3650,10 @@ QProgressBar::chunk {{ background: {colors['accent']}; }}
         if self.job:
             self.job.cancel()
         self.editor.clear()
+        self.views.setTabEnabled(1, False)
+        self.image_view.set_words([])
+        self.table_text = ""
+        self.table_copy.hide()
         self.editor.setEnabled(False)
         self.retry.setEnabled(False)
         self.progress.show()
@@ -3107,17 +3688,40 @@ QProgressBar::chunk {{ background: {colors['accent']}; }}
         else:
             text = result.get("text", "")
             self.editor.setPlainText(text)
+            self.image_view.set_words(result.get("words", []))
+            self.views.setTabEnabled(1, bool(self.image_view.words))
+            self.table_text = ocr_table(self.image_view.words)
+            self.table_copy.setVisible(bool(self.table_text))
             self.status.setText(self.t("ocr_ready", recognized_language=result.get("language", "")) if text.strip() else self.t("ocr_empty"))
         self.refresh_copy()
 
-    def refresh_copy(self):
-        self.copy.setEnabled(self.editor.isEnabled() and bool(self.editor.toPlainText().strip()))
+    def refresh_copy(self, *args):
+        if hasattr(self, "copy"):
+            on_image = self.views.currentIndex() == 1
+            text = self.image_view.selected_text() if on_image else self.editor.toPlainText()
+            self.copy.setEnabled(self.editor.isEnabled() and bool(text.strip()))
+            self.copy.setText(self.t("ocr_copy_selection" if on_image else "ocr_copy"))
+            hint = self.t("ocr_copy_selection_tip" if on_image else "ocr_copy_tip")
+            self.copy.setToolTip(wrapped_tip(hint))
+            self.copy.setAccessibleName(self.copy.text())
+            self.copy.setAccessibleDescription(hint)
+            count = len(self.image_view.selection)
+            self.selection_hint.setText(self.t("ocr_selection_count", count=count) if count else self.t("ocr_image_tip"))
+            self.selection_hint.setVisible(on_image)
+
+    def copy_table(self):
+        if self.table_text:
+            QApplication.clipboard().setText(self.table_text)
+            self.status.setText(self.t("ocr_copied"))
 
     def copy_text(self):
         if not self.copy.isEnabled():
             return
-        selected = self.editor.textCursor().selectedText()
-        text = selected.replace("\u2029", "\n") if selected else self.editor.toPlainText()
+        if self.views.currentIndex() == 1:
+            text = self.image_view.selected_text()
+        else:
+            selected = self.editor.textCursor().selectedText()
+            text = selected.replace("\u2029", "\n") if selected else self.editor.toPlainText()
         if text.strip():
             QApplication.clipboard().setText(text)
             self.status.setText(self.t("ocr_copied"))
@@ -3141,7 +3745,7 @@ import urllib.request
 import urllib.parse
 from zipfile import ZipFile, BadZipFile
 
-APP_VERSION = "5.0.2"
+APP_VERSION = "5.1.4"
 UPDATE_REPOSITORY = "TOKKAB1/LumaShot"
 UPDATE_PAGE = "https://github.com/" + UPDATE_REPOSITORY + "/releases/latest"
 UPDATE_API = "https://api.github.com/repos/" + UPDATE_REPOSITORY + "/releases/latest"
@@ -3792,7 +4396,25 @@ class MainWindow(QMainWindow):
             check.setChecked(self.option(key))
             check.toggled.connect(lambda value, k=key: self.settings.setValue(k, value))
             video_form.addWidget(check)
-        video_form.addWidget(self.label("video_note", "muted", True))
+        encoding = QFormLayout()
+        fps = ChoiceBox()
+        for rate in VIDEO_FPS:
+            fps.addItem(str(rate), rate)
+        fps.setCurrentIndex(max(0, fps.findData(self.video_options()["fps"])))
+        fps.currentIndexChanged.connect(lambda index: self.settings.setValue("video_fps", fps.itemData(index)))
+        fps.setAccessibleName(self.t("video_fps"))
+        fps.setToolTip(wrapped_tip(self.t("video_fps_tip")))
+        encoding.addRow(self.t("video_fps"), fps)
+        profile = ChoiceBox()
+        for key in VIDEO_PROFILES:
+            profile.addItem(self.t("profile_" + key), key)
+        profile.setCurrentIndex(profile.findData(self.video_options()["profile"]))
+        profile.currentIndexChanged.connect(lambda index: self.settings.setValue("video_profile", profile.itemData(index)))
+        profile.setAccessibleName(self.t("video_profile"))
+        profile.setToolTip(wrapped_tip(self.t("video_profile_tip")))
+        encoding.addRow(self.t("video_profile"), profile)
+        video_form.addLayout(encoding)
+        video_form.addWidget(self.label("video_options_note", "muted", True))
         video_form.addStretch()
         self.tabs.addTab(video, self.t("record"))
         self.tabs.setTabToolTip(3, wrapped_tip(self.t("record_tip")))
@@ -4182,7 +4804,9 @@ class MainWindow(QMainWindow):
             import soundcard
             self.recording_draft = VideoDraft()
             path = self.recording_draft.path
-            recording = VideoRecording(rect, path, self.option("include_video_cursor", True), self)
+            options = {key: value for key, value in self.video_options().items()
+                       if value != {"fps": 20, "profile": "balanced"}[key]}
+            recording = VideoRecording(rect, path, self.option("include_video_cursor", True), self, **options)
             self.recording = recording
             recording.finished.connect(self.recording_finished)
             if self.record_controls is None:
@@ -4208,6 +4832,12 @@ class MainWindow(QMainWindow):
                 self.dismiss_recording_bar()
                 self.show_main()
                 QMessageBox.warning(self, self.t("error"), self.t("record_error", detail=str(error)))
+
+    def video_options(self):
+        fps = self.settings.value("video_fps", 20)
+        profile = self.settings.value("video_profile", "balanced")
+        return {"fps": fps if fps in VIDEO_FPS else 20,
+                "profile": profile if profile in VIDEO_PROFILES else "balanced"}
 
     def stop_recording(self):
         if self.record_controls:
@@ -4339,12 +4969,19 @@ class MainWindow(QMainWindow):
                     editor.show()
                     editor.activateWindow()
                 return
+        elif action == "copy_file":
+            try:
+                copy_png_file(image)
+            except OSError:
+                QMessageBox.warning(selected or self, self.t("error"), self.t("copy_file_error"))
+                return
+            message = self.t("copy_file_done")
         elif action == "copy":
             QApplication.clipboard().setImage(image)
             message = self.t("copied")
         else:
             message = self.t("cancelled")
-        if self.capture_mode == "region" and action in ("save", "copy") and self.option("remember_area"):
+        if self.capture_mode == "region" and action in ("save", "copy", "copy_file") and self.option("remember_area"):
             if selected:
                 r = selected.selection
                 saved = {"screen": selected.screen_key, "rect": [r.x(), r.y(), r.width(), r.height()]}
@@ -4384,6 +5021,130 @@ class MainWindow(QMainWindow):
         self.full_hotkeys.close()
         self.record_hotkeys.close()
         QApplication.instance().quit()
+
+
+for _lang, _strings in {
+    "ro": dict(
+        text_size="Dimensiune text", text_done="Aplică", text_multiline="Enter aplică · Shift+Enter adaugă un rând",
+        snap_line_tip="Ține Shift pentru orizontală, verticală și diagonale la 45°.",
+        copy_more="Opțiuni de copiere", copy_file="Copiază ca fișier PNG",
+        copy_file_done="Fișier PNG copiat. Îl poți lipi în Explorer.", copy_file_error="Nu am putut crea fișierul PNG pentru clipboard.",
+        zoom_in="Mărește imaginea", zoom_out="Micșorează imaginea", zoom_reset="Revino la 100% (Ctrl+0)",
+        ocr_text_tab="Text editabil", ocr_image_tab="Selectează pe imagine",
+        ocr_image_tip="Dă clic pe un cuvânt sau trage peste mai multe, apoi apasă Copiază textul.",
+        ocr_copy_table="Copiază tabelul", ocr_table_tip="Copiază tabelul detectat, în coloane pentru Excel.",
+        video_fps="Cadre pe secundă", video_profile="Calitate video", profile_small="Fișier mai mic",
+        profile_balanced="Echilibrat", profile_high="Calitate ridicată",
+        video_options_note="MP4 · FPS-ul ales este valoarea țintă. După Stop poți previzualiza și salva înregistrarea.",
+        trim_start="Început", trim_end="Sfârșit", trim_use_playhead="Poziția curentă",
+        trim_missing="Pentru tăiere sau GIF, instalează FFmpeg ori pachetul Python imageio-ffmpeg, apoi redeschide previzualizarea.",
+        export_gif="Exportă GIF…", gif_tip="GIF fără sunet. Selectează un interval de maximum 30 de secunde.",
+        gif_saved="GIF salvat: {path}",
+    ),
+    "ru": dict(
+        text_size="Размер текста", text_done="Применить", text_multiline="Enter — применить · Shift+Enter — новая строка",
+        snap_line_tip="Удерживайте Shift для горизонтали, вертикали или диагонали под 45°.",
+        copy_more="Параметры копирования", copy_file="Копировать как файл PNG",
+        copy_file_done="Файл PNG скопирован для вставки в Проводник.", copy_file_error="Не удалось создать файл PNG для буфера обмена.",
+        zoom_in="Увеличить", zoom_out="Уменьшить", zoom_reset="Вернуть масштаб 100% (Ctrl+0)",
+        ocr_text_tab="Редактировать текст", ocr_image_tab="Выбрать на снимке",
+        ocr_image_tip="Нажмите на слово или выделите несколько перетаскиванием, затем скопируйте текст.",
+        ocr_copy_table="Копировать таблицу", ocr_table_tip="Скопировать распознанную таблицу по столбцам для Excel.",
+        video_fps="Кадров в секунду", video_profile="Качество видео", profile_small="Меньший файл",
+        profile_balanced="Сбалансированное", profile_high="Высокое качество",
+        video_options_note="MP4 · выбранная частота кадров — целевая. После остановки запись можно просмотреть и сохранить.",
+        trim_start="Начало", trim_end="Конец", trim_use_playhead="Текущая позиция",
+        trim_missing="Для обрезки и GIF установите FFmpeg или пакет Python imageio-ffmpeg и откройте просмотр заново.",
+        export_gif="Экспортировать GIF…", gif_tip="GIF без звука. Выберите отрезок длительностью до 30 секунд.",
+        gif_saved="GIF сохранён: {path}",
+    ),
+    "en": dict(
+        text_size="Text size", text_done="Apply", text_multiline="Enter applies · Shift+Enter adds a line",
+        snap_line_tip="Hold Shift for horizontal, vertical and 45° diagonal lines.",
+        copy_more="Copy options", copy_file="Copy as PNG file",
+        copy_file_done="PNG file copied. Paste it into File Explorer.", copy_file_error="Could not create a PNG file for the clipboard.",
+        zoom_in="Zoom in", zoom_out="Zoom out", zoom_reset="Reset to 100% (Ctrl+0)",
+        ocr_text_tab="Editable text", ocr_image_tab="Select on image",
+        ocr_image_tip="Click a word or drag across several words, then use Copy text.",
+        ocr_copy_table="Copy table", ocr_table_tip="Copy detected table columns for pasting into Excel.",
+        video_fps="Frames per second", video_profile="Video quality", profile_small="Smaller file",
+        profile_balanced="Balanced", profile_high="High quality",
+        video_options_note="MP4 · the selected frame rate is a target. Stop to preview and save the recording.",
+        trim_start="Start", trim_end="End", trim_use_playhead="Use playhead",
+        trim_missing="Install FFmpeg or the imageio-ffmpeg Python package for trimming and GIF export, then reopen the preview.",
+        export_gif="Export GIF…", gif_tip="GIF has no sound. Select a range up to 30 seconds.",
+        gif_saved="GIF saved: {path}",
+    ),
+}.items():
+    STRINGS[_lang].update(_strings)
+
+
+for _lang, _strings in {
+    "ro": dict(
+        text_confirm_tip="Aplică textul pe captură. Scurtătură: Enter.",
+        copy_more="Alege cum copiezi: imagine sau fișier PNG.",
+        copy_image="Copiază imaginea",
+        zoom_menu="Zoom",
+        zoom_help="Zoom\nCtrl + rotiță pentru mărire sau micșorare. Ține Space și trage pentru deplasare.",
+        ocr_retry_tip="Recunoaște din nou textul în limba selectată.",
+        ocr_copy_selection="Copiază selecția",
+        ocr_copy_selection_tip="Copiază cuvintele selectate pe imagine (Ctrl+C).",
+        ocr_selection_count="Cuvinte selectate: {count}",
+        video_fps_tip="Numărul de cadre pe secundă urmărit în filmările noi. Un FPS mai mare poate solicita mai mult calculatorul.",
+        video_profile_tip="Alege între un fișier mai mic și detalii video mai bine păstrate.",
+        video_save_hint="Alege unde salvezi MP4-ul sau exportă intervalul ca GIF.",
+        trim_title="Taie înregistrarea",
+        trim_seconds_tip="Poziția în filmare, în secunde.",
+        trim_mark_start="Pune începutul aici", trim_mark_end="Pune sfârșitul aici",
+        trim_mark_start_tip="Folosește poziția curentă de redare drept început.",
+        trim_mark_end_tip="Folosește poziția curentă de redare drept sfârșit.",
+        trim_reset="Păstrează tot", trim_reset_tip="Refă intervalul de la începutul până la finalul filmării.",
+        trim_length="Durata selectată: {time}",
+    ),
+    "ru": dict(
+        text_confirm_tip="Применить текст к снимку. Клавиша Enter.",
+        copy_more="Выберите, что копировать: изображение или файл PNG.",
+        copy_image="Копировать изображение",
+        zoom_menu="Масштаб",
+        zoom_help="Масштаб\nCtrl + колесо для изменения масштаба. Пробел + перетаскивание для перемещения.",
+        ocr_retry_tip="Распознать текст заново с выбранным языком.",
+        ocr_copy_selection="Копировать выделенное",
+        ocr_copy_selection_tip="Скопировать выделенные на изображении слова (Ctrl+C).",
+        ocr_selection_count="Выбрано слов: {count}",
+        video_fps_tip="Целевая частота кадров для новых записей. Большая частота может увеличить нагрузку.",
+        video_profile_tip="Выберите меньший размер файла или лучшее сохранение деталей.",
+        video_save_hint="Выберите, куда сохранить MP4, или экспортируйте фрагмент как GIF.",
+        trim_title="Обрезка записи",
+        trim_seconds_tip="Позиция в записи в секундах.",
+        trim_mark_start="Начало здесь", trim_mark_end="Конец здесь",
+        trim_mark_start_tip="Установить начало в текущей позиции воспроизведения.",
+        trim_mark_end_tip="Установить конец в текущей позиции воспроизведения.",
+        trim_reset="Оставить целиком", trim_reset_tip="Восстановить интервал от начала до конца записи.",
+        trim_length="Длина фрагмента: {time}",
+    ),
+    "en": dict(
+        text_confirm_tip="Apply the text to the capture. Shortcut: Enter.",
+        copy_more="Choose what to copy: image or PNG file.",
+        copy_image="Copy image",
+        zoom_menu="Zoom",
+        zoom_help="Zoom\nCtrl + wheel to zoom. Hold Space and drag to pan.",
+        ocr_retry_tip="Run text recognition again with the selected language.",
+        ocr_copy_selection="Copy selection",
+        ocr_copy_selection_tip="Copy words selected on the image (Ctrl+C).",
+        ocr_selection_count="Words selected: {count}",
+        video_fps_tip="Target frames per second for new recordings. Higher rates can increase load.",
+        video_profile_tip="Choose a smaller file or preserve more detail.",
+        video_save_hint="Choose where to save the MP4 or export the range as GIF.",
+        trim_title="Trim recording",
+        trim_seconds_tip="Position in the recording in seconds.",
+        trim_mark_start="Set start here", trim_mark_end="Set end here",
+        trim_mark_start_tip="Use the current playback position as the start.",
+        trim_mark_end_tip="Use the current playback position as the end.",
+        trim_reset="Keep full video", trim_reset_tip="Restore the range from the beginning to the end of the recording.",
+        trim_length="Selected duration: {time}",
+    ),
+}.items():
+    STRINGS[_lang].update(_strings)
 
 
 def main():

@@ -4,7 +4,7 @@
 
 [English](../README.md) · **Română** · [Русский](README.ru.md)
 
-Aplicație pentru Windows cu selecție pe mai multe monitoare, adnotări și înregistrare video. Versiunea **v5 (5.0.1)** include teme luminoasă și întunecată în verde petrol, interfață RO/RU/EN și setări portabile. Capturile rămân locale: fără cont, încărcare online sau telemetrie.
+Aplicație pentru Windows cu selecție pe mai multe monitoare, adnotări, OCR și înregistrare video. Versiunea **5.1.4** include teme luminoasă și întunecată, interfață RO/RU/EN și setări portabile. Capturile și textul recunoscut sunt procesate local.
 
 ![LumaShot în română](../assets/interface-ro.png)
 
@@ -12,10 +12,9 @@ Aplicație pentru Windows cu selecție pe mai multe monitoare, adnotări și în
 
 [**Descarcă pentru Windows**](https://github.com/TOKKAB1/LumaShot/releases/latest)
 
-Descarcă installerul publicat în Releases și extrage ZIP-ul, dacă este cazul.
-Pentru v5, fișierul se numește **LumaShot-Setup-5.0.1-Windows-x64.exe**.
-Nu ai nevoie de Python. Instalarea este disponibilă în RO/RU/EN, pentru
-utilizatorul curent, cu scurtătură opțională pe desktop.
+Pentru instalare, pornește [LumaShot-Setup-5.1.4-Windows-x64.exe](https://github.com/TOKKAB1/LumaShot/releases/download/v5.1.4/LumaShot-Setup-5.1.4-Windows-x64.exe). Installerul oferă RO/RU/EN, instalare pentru utilizatorul curent și scurtătură opțională pe desktop.
+
+Pentru varianta portabilă, descarcă [LumaShot.exe](https://github.com/TOKKAB1/LumaShot/releases/download/v5.1.4/LumaShot.exe) într-un dosar în care poți scrie. Ambele variante rulează fără Python.
 
 ## Pornire din Python
 
@@ -47,6 +46,8 @@ sunt ignorate de Git; installerul se publică separat în Releases.
 Apasă **Selectează o zonă**, fă clic stâng pe pictograma din tray sau folosește scurtătura pentru zonă. Selecția poate traversa mai multe monitoare și are **8 mânere** pentru redimensionare. Editorul pornește în **Mută / redimensionează**.
 
 Ai creion, linie, săgeată, dreptunghi, text, evidențiere și pași numerotați. Apasă culoarea curentă pentru **paleta cu 24 de culori** și reglajul grosimii. **Ctrl+C** copiază; **Ctrl+S** salvează PNG/JPEG. **Enter confirmă textul și nu copiază sau închide captura.**
+
+Poți regla dimensiunea textului și adăuga rânduri cu **Shift+Enter**. Ține **Shift** când desenezi linii sau săgeți pentru aliniere la 45°. Folosește lupa sau **Ctrl+rotiță** pentru zoom, **Spațiu+tragere** pentru deplasare și **Ctrl+0** pentru revenire la 100%. Din meniul de lângă **Copiază** poți copia captura ca fișier PNG și o poți lipi în Explorer.
 
 ![Editor compact](../assets/editor-demo.png)
 
@@ -92,7 +93,9 @@ Un **contur roșu** arată zona filmată și devine galben în pauză. Bara și 
 
 ![Previzualizare video](../assets/video-review-ro-light.png)
 
-Video: **MP4 / H.264, țintă 20 cadre/s**, la rezoluția zonei alese. Dimensiunile impare primesc un pixel negru suplimentar. Bitrate-ul video solicitat variază cu suprafața între 2 și 30 Mb/s; sunetul are țintă **AAC stereo, 48 kHz, 256 kb/s**. Rezultatul depinde de encoder, conținut și performanța PC-ului. Nu este necesar un executabil FFmpeg separat.
+Video: **MP4 / H.264**, la rezoluția zonei alese. În fila **Înregistrare video** poți alege 15, 20, 24, 30 sau 60 cadre/s și un profil de calitate. Valorile implicite sunt 20 cadre/s și profilul Echilibrat. Sunetul are ținta AAC stereo la 48 kHz.
+
+Pentru decuparea unui MP4 sau exportul unui GIF de până la 30 de secunde, instalează [FFmpeg](https://ffmpeg.org/download.html), adaugă `ffmpeg.exe` în `PATH` în Windows și redeschide previzualizarea. Dacă rulezi din Python, poți folosi și `python -m pip install imageio-ffmpeg`. Înregistrarea și salvarea integrală a MP4 sunt disponibile cu bibliotecile incluse.
 
 Se folosesc dispozitivele implicite Windows. După schimbarea unui dispozitiv în Windows, oprește și repornește comutatorul său din bară. Oprirea unei surse sau pauza eliberează intrarea audio. Închiderea previzualizării cere o decizie; ieșirea în timpul înregistrării așteaptă aceeași alegere. Filmările sunt temporare până le salvezi.
 
@@ -105,6 +108,8 @@ verificarea și corectarea rezultatului. Selectează doar o parte și apasă
 Închiderea ferestrei te întoarce la aceeași captură și păstrează adnotările.
 
 Fereastra OCR se deschide deasupra capturii și primește imediat focusul tastaturii.
+
+În fila **Selectează pe imagine**, dă clic pe un cuvânt sau trage peste mai multe. **Copiază tabelul** copiază rândurile și coloanele detectate, separate prin taburi pentru Excel.
 
 ![Recunoaștere locală a textului](../assets/ocr-ro-light.png)
 
